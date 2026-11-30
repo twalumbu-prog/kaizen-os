@@ -159,10 +159,10 @@ async function reconcileDate(ctx: ActionCtx, automationId: Id<"automations">, da
 
   const earlierGuests: DatedGuest[] = day.guestRegisters
     .filter((x) => x.date < date)
-    .flatMap((x) => (JSON.parse(x.rows) as GuestStay[]).map((g) => ({ ...g, registerDate: x.date })));
+    .flatMap((x) => (JSON.parse(x.rows) as GuestStay[]).filter((g) => g.guestName || g.receiptNumber || g.amount).map((g) => ({ ...g, guestName: g.guestName ?? "(no name)", registerDate: x.date })));
   const earlierReceipts: DatedReceipt[] = day.receipts
     .filter((x) => x.date < date)
-    .flatMap((x) => (JSON.parse(x.rows) as Receipt[]).map((r) => ({ ...r, reportDate: x.date })));
+    .flatMap((x) => (JSON.parse(x.rows) as Receipt[]).filter((r) => r.amount > 0).map((r) => ({ ...r, guestName: r.guestName ?? "(no name)", reportDate: x.date })));
 
   let moneywise: DayInput["moneywise"];
   let mwNote: string;
@@ -179,8 +179,8 @@ async function reconcileDate(ctx: ActionCtx, automationId: Id<"automations">, da
     mwNote = `MoneyWise not checked: ${moneywise.reason}`;
   }
 
-  const guests = JSON.parse(today(day.guestRegisters)!.rows) as GuestStay[];
-  const receipts = JSON.parse(today(day.receipts)!.rows) as Receipt[];
+  const guests = (JSON.parse(today(day.guestRegisters)!.rows) as GuestStay[]).filter((g) => g.guestName || g.receiptNumber || g.amount).map((g) => ({ ...g, guestName: g.guestName ?? "(no name)" }));
+  const receipts = (JSON.parse(today(day.receipts)!.rows) as Receipt[]).filter((r) => r.amount > 0).map((r) => ({ ...r, guestName: r.guestName ?? "(no name)" }));
   const deposits = JSON.parse(today(day.deposits)!.rows) as Deposit[];
   const result = reconcileDay({ date, guests, receipts, deposits, moneywise, earlierGuests, earlierReceipts });
   const master = buildMasterRegister(
@@ -264,6 +264,8 @@ export const runOnDocumentSubmitted = internalAction({
     }
     // Receipts become draft MoneyWise sales, waiting for Finance's approval.
     await ctx.runAction(internal.mew3Sales.prepareDay, { orgId, date }).catch(() => undefined);
+    // Proof of deposit goes to MoneyWise as statement lines; it never throws and does nothing until a wallet is clear.
+    await ctx.runAction(internal.mew3Push.pushDeposits, { orgId, date });
   },
 });
 
