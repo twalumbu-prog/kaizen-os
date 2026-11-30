@@ -412,7 +412,13 @@ export function reconcileDay(raw: DayInput): DayResult {
 
   // Mobile money is entered as a sale (Airtel ledger) and then moved into the MoneyWise wallet; the wallet
   // deposit's description is just the receipt number, less the collection fee, and may land a day or two late.
-  const candidates = input.moneywise.ok ? input.moneywise.txns.filter((t) => t.direction === "in") : [];
+  const inflowsToday = input.moneywise.ok ? input.moneywise.txns.filter((t) => t.direction === "in") : [];
+  // A deposit for an earlier day's receipt (moved into the wallet a day or two later) belongs to that day, not this one.
+  const forEarlier = new Set(
+    matchWalletDeposits(input.earlierReceipts, inflowsToday).filter((i): i is number => i !== null).map((i) => inflowsToday[i]),
+  );
+  const todays = new Set(matchWalletDeposits(receipts, inflowsToday).filter((i): i is number => i !== null).map((i) => inflowsToday[i]));
+  const candidates = inflowsToday.filter((t) => !forEarlier.has(t) || todays.has(t));
   const walletIdx = matchWalletDeposits(receipts, candidates);
   const walletSet = new Set(walletIdx.filter((i): i is number => i !== null).map((i) => candidates[i]));
   const salePool = candidates.filter((t) => !walletSet.has(t) && (!t.date || t.date <= date));

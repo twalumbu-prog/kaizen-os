@@ -155,6 +155,22 @@ describe("reconcileDay", () => {
     expect(r.receipts[0].moneywiseEntry).toBe("REC-1");
   });
 
+  it("does not count a wallet deposit for an earlier day's receipt as today's inflow", () => {
+    const earlier = { ...receipt({ receiptNumber: "160", guestName: "Mr Banda", amount: 590 }), reportDate: "2026-10-27" };
+    const r = reconcileDay(day({
+      guests: [guest({ guestName: "Emmanuel", nights: 1 })],
+      receipts: [receipt({ receiptNumber: "179", guestName: "Emmanuel", nights: 1, amount: 555, paymentMethod: "airtel" })],
+      deposits: [deposit({ amount: 555, source: "airtel" })],
+      earlierReceipts: [earlier],
+      moneywise: { ok: true, txns: [
+        mw({ id: "s", amount: 555, description: "Sale: Accommodation – Emmanuel (Receipt #179)", reference: "REC-1" }),
+        mw({ id: "d160", amount: 579.1, description: "160", reference: "CR-1", category: null, isRevenue: false }),
+      ] },
+    }));
+    expect(status(r, "cashflowMatches")).toBe("pass");
+    expect(status(r, "revenueInMoneyWise")).toBe("pass");
+  });
+
   it("accepts a wallet deposit that lands the day after the receipt, and ignores other inflows", () => {
     const r = reconcileDay(
       day({
