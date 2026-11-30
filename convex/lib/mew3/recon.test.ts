@@ -179,6 +179,16 @@ describe("reconcileDay", () => {
     expect(status(r, "mobileDeposited")).toBe("warning");
   });
 
+  it("still checks a day when a handwriting row comes back empty or nameless", () => {
+    const blank = { ...receipt({ amount: 0, guestName: null as unknown as string }), receiptNumber: null };
+    const r = reconcileDay(day({
+      guests: [guest({ guestName: "Mary Banda", nights: 1 })],
+      receipts: [blank, receipt({ receiptNumber: "9", guestName: null as unknown as string, nights: 1, amount: 500, paymentMethod: "cash" })],
+      deposits: [deposit({ amount: 500, source: "cash" })],
+    }));
+    expect(r.totals.totalReceipted).toBe(500);
+  });
+
   it("flags an unreceipted guest, a nights mismatch and missing revenue", () => {
     const r = reconcileDay(
       day({

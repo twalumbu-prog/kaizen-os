@@ -34,7 +34,7 @@ export interface PlannedSale {
   existingEntry: string | null;
 }
 
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "guest";
+const slug = (s: string | null) => (s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "guest";
 
 /** Receipt numbers are unique in the book; when one is unreadable, name + amount stands in. */
 export function saleKey(date: string, r: Pick<Receipt, "receiptNumber" | "guestName" | "amount">): string {
@@ -42,7 +42,7 @@ export function saleKey(date: string, r: Pick<Receipt, "receiptNumber" | "guestN
   return `kaizen:mew3:${date}:${n ? `r${n}` : `${slug(r.guestName)}-${Math.round(r.amount * 100)}`}`;
 }
 
-const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+const words = (s: string | null) => (s ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
 
 /**
  * Which MoneyWise sale (if any) already records each receipt. A mobile-money deposit into the wallet

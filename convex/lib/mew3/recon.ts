@@ -353,7 +353,15 @@ function list(names: string[]): string {
   return names.length <= 5 ? names.join(", ") : `${names.slice(0, 5).join(", ")} and ${names.length - 5} more`;
 }
 
-export function reconcileDay(input: DayInput): DayResult {
+export function reconcileDay(raw: DayInput): DayResult {
+  // Rows read from handwriting can come back empty or without a name; they must not stop the day being checked.
+  const input: DayInput = {
+    ...raw,
+    guests: raw.guests.filter((g) => g.guestName || g.receiptNumber || g.amount).map((g) => ({ ...g, guestName: g.guestName ?? "(no name)" })),
+    receipts: raw.receipts.filter((r) => r.amount > 0).map((r) => ({ ...r, guestName: r.guestName ?? "(no name)" })),
+    earlierReceipts: raw.earlierReceipts.map((r) => ({ ...r, guestName: r.guestName ?? "" })),
+    earlierGuests: raw.earlierGuests.map((g) => ({ ...g, guestName: g.guestName ?? "" })),
+  };
   const { date, guests, receipts, deposits } = input;
   const { matches, receiptOwner } = matchGuestsToReceipts(guests, receipts);
 
