@@ -226,7 +226,7 @@ export const WALLET_FEE_FLOOR = 0.96;
  */
 export function matchWalletDeposits(receipts: Array<{ receiptNumber: string | null; amount: number }>, entries: MwTxn[]): Array<number | null> {
   const used = new Set<number>();
-  return receipts.map((r) => {
+  const out: Array<number | null> = receipts.map((r) => {
     const n = normalizeReceiptNo(r.receiptNumber);
     if (!n || n.length < 2) return null;
     const hit = entries.findIndex(
@@ -236,6 +236,18 @@ export function matchWalletDeposits(receipts: Array<{ receiptNumber: string | nu
     used.add(hit);
     return hit;
   });
+  // One deposit that covers several receipts, described like "194 and 195".
+  entries.forEach((e, ei) => {
+    if (used.has(ei) || e.direction !== "in" || !/^\s*\d{2,6}(\s*(,|and|&|\+)\s*\d{2,6})+\s*$/i.test(e.description)) return;
+    const nums = (e.description.match(/\d{2,6}/g) ?? []).map((x) => normalizeReceiptNo(x));
+    const idx = nums.map((n) => receipts.findIndex((r, ri) => out[ri] === null && normalizeReceiptNo(r.receiptNumber) === n));
+    if (idx.some((i) => i < 0)) return;
+    const total = idx.reduce((sum, i) => sum + receipts[i].amount, 0);
+    if (e.amount > total + TOLERANCE || e.amount < total * WALLET_FEE_FLOOR) return;
+    used.add(ei);
+    for (const i of idx) out[i] = ei;
+  });
+  return out;
 }
 
 // ── The day's reconciliation ─────────────────────────────────────────────────

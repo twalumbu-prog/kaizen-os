@@ -84,13 +84,13 @@ function fromCashbook(o: Obj, index: number): MwTxn | null {
   const payer = text(o.payer_name);
   const description = [text(o.description), payer ? `from ${payer}` : null].filter(Boolean).join(" ");
   // Money returned to the wallet (change from an expense, a refund) is not takings.
-  const returned = /change from|operating expense|refund|reimburs/i.test(description);
+  const returned = /\bchange\b|operating expense|refund|reimburs/i.test(description);
   const inflow = debit > 0 && (type === "INFLOW" || type === "") && !returned;
   const isRevenue =
     inflow &&
     (/^sale:/i.test(text(o.description) ?? "") ||
       /revenue|income|sales?\b|accommodation|lodging|rent|room/i.test(category ?? "") ||
-      !/transfer|deposit|withdraw|float|top.?up|change from|operating expense|refund|reimburs/i.test(description));
+      !/transfer|deposit|withdraw|float|top.?up|\bchange\b|operating expense|refund|reimburs/i.test(description));
   const ledger = text(o.ledger);
   return {
     id: text(o.id) ?? `row-${index + 1}`,

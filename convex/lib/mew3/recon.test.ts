@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildMasterRegister,
   matchGuestsToReceipts,
+  matchWalletDeposits,
   normalizeDate,
   normalizeMethod,
   normalizeReceiptNo,
@@ -169,6 +170,12 @@ describe("reconcileDay", () => {
     }));
     expect(status(r, "cashflowMatches")).toBe("pass");
     expect(status(r, "revenueInMoneyWise")).toBe("pass");
+  });
+
+  it("matches one wallet deposit that covers two receipts", () => {
+    const rs = [receipt({ receiptNumber: "194", amount: 450 }), receipt({ receiptNumber: "195", amount: 450 })];
+    expect(matchWalletDeposits(rs, [mw({ amount: 886, description: "194 and 195" })])).toEqual([0, 0]);
+    expect(matchWalletDeposits(rs, [mw({ amount: 500, description: "194 and 195" })])).toEqual([null, null]);
   });
 
   it("accepts a wallet deposit that lands the day after the receipt, and ignores other inflows", () => {
