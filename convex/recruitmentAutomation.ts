@@ -6,6 +6,7 @@ import { internalAction } from "./_generated/server";
 import type { ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { DEFAULT_OPENROUTER_MODEL } from "./lib/aiModels";
 
 /**
  * Recruitment talent-leads automation.
@@ -124,7 +125,7 @@ ${body.slice(0, 6000)}`;
       "X-OpenRouter-Title": "Kaizen OS",
     },
     body: JSON.stringify({
-      model: "google/gemini-2.5-flash",
+      model: DEFAULT_OPENROUTER_MODEL,
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" },
     }),

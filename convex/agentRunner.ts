@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalAction } from "./_generated/server";
+import { liveModel } from "./lib/aiModels";
 import {
   buildSystemPrompt,
   buildTranscript,
@@ -82,7 +83,7 @@ export const handleThread = internalAction({
           "X-OpenRouter-Title": "Kaizen OS",
         },
         body: JSON.stringify({
-          model: agent.model,
+          model: liveModel(agent.model),
           messages: [
             { role: "system", content: buildSystemPrompt(agent, run.orgName, run.thread.channel, agent.isSupervisor) },
             { role: "user", content: transcript },

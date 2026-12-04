@@ -2,10 +2,11 @@ import { v } from "convex/values";
 import { internalQuery, mutation, query } from "./_generated/server";
 import { CHANNEL } from "./schema";
 import { requireRole } from "./lib/roles";
+import { DEFAULT_OPENROUTER_MODEL } from "./lib/aiModels";
 
 const MODE = v.union(v.literal("off"), v.literal("draft"), v.literal("auto"));
 
-export const DEFAULT_MODEL = "google/gemini-2.5-flash";
+export const DEFAULT_MODEL = DEFAULT_OPENROUTER_MODEL;
 
 export const list = query({
   args: {},

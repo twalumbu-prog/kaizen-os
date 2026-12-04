@@ -29,7 +29,7 @@ export const MODE_LABEL = { off: "Off", draft: "Draft only", auto: "Auto-reply" 
 
 /** A few OpenRouter models to start from; any OpenRouter model id can be typed. */
 export const MODEL_SUGGESTIONS = [
-  "google/gemini-2.5-flash",
+  "google/gemini-3.8-flash",
   "anthropic/claude-sonnet-4.5",
   "openai/gpt-4o-mini",
   "deepseek/deepseek-chat",

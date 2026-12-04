@@ -11,6 +11,7 @@ import type { SpreadsheetRole } from "./lib/parsers/excel";
 import { getValidator } from "./validators/registry";
 import type { AiConfig, ParsedFile, ParsedStatement, ValidationContext } from "./validators/types";
 import { extractDataWithAi } from "./lib/aiExtract";
+import { DEFAULT_OPENROUTER_MODEL } from "./lib/aiModels";
 import { MEW3_DOC_VALIDATORS } from "./validators/mew3Documents";
 
 /** Validators that review the uploaded document itself instead of extracting figures from it. */
@@ -38,7 +39,6 @@ const EMPTY_STATEMENT: ParsedStatement = {
   transactions: [],
 };
 
-const DEFAULT_OPENROUTER_MODEL = "~z-ai/glm-flash-latest";
 const DEFAULT_GOOGLE_MODEL = "gemini-2.5-flash";
 
 /** Reads org AI credentials (OpenRouter / Google AI) or environment/default keys. */

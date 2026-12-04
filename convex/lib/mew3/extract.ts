@@ -1,5 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import type { AiConfig, RawFile } from "../../validators/types";
+import { DEFAULT_OPENROUTER_MODEL, liveModel } from "../aiModels";
 import { normalizeDate, normalizeMethod } from "./recon";
 import type { Deposit, GuestStay, Mew3DocKind, Receipt } from "./types";
 
@@ -9,9 +10,6 @@ import type { Deposit, GuestStay, Mew3DocKind, Receipt } from "./types";
  * The model is asked for a fixed JSON shape; everything it returns is then
  * re-checked and normalised here rather than trusted.
  */
-
-/** OpenRouter's default model reads text only, so scans go to a vision model instead. */
-const VISION_FALLBACK_MODEL = "google/gemini-2.5-flash";
 
 const SHAPES: Record<Mew3DocKind, { what: string; shape: string; rules: string }> = {
   guestRegister: {
@@ -65,7 +63,8 @@ function prompt(kind: Mew3DocKind, periodLabel: string, extras: ExtraField[] = [
 async function callModel(ai: AiConfig, text: string, files: RawFile[]): Promise<string> {
   const isOpenRouter = ai.provider === "openrouter" || ai.apiKey.startsWith("sk-or-");
   if (isOpenRouter) {
-    const model = !ai.model || ai.model.includes("glm") ? VISION_FALLBACK_MODEL : ai.model;
+    // GLM Flash misreads handwritten amounts, so scans never go to it even when it is the saved model.
+    const model = ai.model?.includes("glm") ? DEFAULT_OPENROUTER_MODEL : liveModel(ai.model);
     const content: unknown[] = [{ type: "text", text }];
     for (const f of files) {
       const url = `data:${f.mimeType};base64,${f.data}`;

@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { query, mutation, internalQuery, internalMutation } from "./_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
+import { DEFAULT_OPENROUTER_MODEL } from "./lib/aiModels";
 
 export const listByOrg = query({
   args: { orgId: v.id("organizations") },
@@ -280,7 +281,7 @@ export const seedOpenRouterForAllOrgs = internalMutation({
     const orgs = await ctx.db.query("organizations").collect();
     const apiKey = process.env.OPENROUTER_API_KEY;
     if (!apiKey) return { count: 0, status: "No OPENROUTER_API_KEY set in environment" };
-    const configStr = JSON.stringify({ apiKey, model: "~z-ai/glm-flash-latest" });
+    const configStr = JSON.stringify({ apiKey, model: DEFAULT_OPENROUTER_MODEL });
 
     for (const org of orgs) {
       const existing = await ctx.db.query("integrations")

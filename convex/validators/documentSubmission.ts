@@ -1,5 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import * as XLSX from "xlsx";
+import { liveModel } from "../lib/aiModels";
 import type {
   ChecklistItem,
   ParsedFile,
@@ -187,7 +188,7 @@ async function reviewWithAi(
           "X-OpenRouter-Title": "Kaizen OS",
         },
         body: JSON.stringify({
-          model: context.ai.model || "google/gemini-2.5-flash",
+          model: liveModel(context.ai.model),
           messages: [{ role: "user", content: contentParts }],
           response_format: { type: "json_object" },
         }),

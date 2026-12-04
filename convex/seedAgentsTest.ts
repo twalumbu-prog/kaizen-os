@@ -20,12 +20,12 @@ export const seed = internalMutation({
     const existing = await ctx.db.query("agents").withIndex("by_orgId", (q) => q.eq("orgId", orgId)).collect();
     if (existing.length === 0) {
       const sup = await ctx.db.insert("agents", {
-        orgId, name: "Sam", title: "Supervisor", model: "google/gemini-2.5-flash", mode: "draft",
+        orgId, name: "Sam", title: "Supervisor", model: "google/gemini-3.8-flash", mode: "draft",
         instructions: "Review escalated conversations. Reply yourself if it is simple, otherwise leave it for a person.",
         channels: ["whatsapp", "gmail"], isSupervisor: true, color: "amber", createdBy: userId, createdAt: Date.now(),
       });
       await ctx.db.insert("agents", {
-        orgId, name: "Amara", title: "Customer Service", model: "google/gemini-2.5-flash", mode: args.mode ?? "draft",
+        orgId, name: "Amara", title: "Customer Service", model: "google/gemini-3.8-flash", mode: args.mode ?? "draft",
         instructions: "You work for Blue Opus Software, a software company. Answer questions about our services politely and briefly. Never quote prices. Refunds, complaints and anything legal go to the supervisor.",
         channels: ["whatsapp", "gmail"], isSupervisor: false, escalateToAgentId: sup, color: "violet", createdBy: userId, createdAt: Date.now(),
       });

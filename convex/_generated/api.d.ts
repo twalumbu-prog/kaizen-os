@@ -32,6 +32,7 @@ import type * as integrations from "../integrations.js";
 import type * as leaderboard from "../leaderboard.js";
 import type * as lib_agentDecision from "../lib/agentDecision.js";
 import type * as lib_aiExtract from "../lib/aiExtract.js";
+import type * as lib_aiModels from "../lib/aiModels.js";
 import type * as lib_canteenValidity from "../lib/canteenValidity.js";
 import type * as lib_gmailParse from "../lib/gmailParse.js";
 import type * as lib_metaWebhook from "../lib/metaWebhook.js";
@@ -138,6 +139,7 @@ declare const fullApi: ApiFromModules<{
   leaderboard: typeof leaderboard;
   "lib/agentDecision": typeof lib_agentDecision;
   "lib/aiExtract": typeof lib_aiExtract;
+  "lib/aiModels": typeof lib_aiModels;
   "lib/canteenValidity": typeof lib_canteenValidity;
   "lib/gmailParse": typeof lib_gmailParse;
   "lib/metaWebhook": typeof lib_metaWebhook;

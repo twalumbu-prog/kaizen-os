@@ -1,5 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import * as XLSX from "xlsx";
+import { liveModel } from "./aiModels";
 import type { FileType, ParsedStatement } from "../validators/types";
 
 export interface AiExtractionResult {
@@ -84,7 +85,7 @@ export async function extractDataWithAi(
   try {
     const isOpenRouter = aiConfig.provider === "openrouter" || aiConfig.apiKey.startsWith("sk-or-");
     const providerName = aiConfig.provider || (isOpenRouter ? "openrouter" : "google_ai");
-    const modelName = aiConfig.model || (isOpenRouter ? "~z-ai/glm-flash-latest" : "gemini-2.5-flash");
+    const modelName = isOpenRouter ? liveModel(aiConfig.model) : aiConfig.model || "gemini-2.5-flash";
 
     console.log(`[AiExtract] Starting AI extraction for document: "${fileName}" (Type: ${fileType}, Label: "${label}", Template: "${templateName || "N/A"}")`);
     console.log(`[AiExtract] Provider: ${providerName} | Model: ${modelName}`);

@@ -2,6 +2,7 @@
 
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
+import { DEFAULT_OPENROUTER_MODEL } from "@/convex/lib/aiModels";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,7 +29,7 @@ export default function AiIntegrationPage() {
 
   const [provider, setProvider] = useState<"openrouter" | "google_ai">("openrouter");
   const [apiKey, setApiKey] = useState("");
-  const [model, setModel] = useState("~z-ai/glm-flash-latest");
+  const [model, setModel] = useState(DEFAULT_OPENROUTER_MODEL);
   const [isCustomModel, setIsCustomModel] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -42,7 +43,7 @@ export default function AiIntegrationPage() {
         } catch {}
       } else {
         setApiKey("");
-        setModel("~z-ai/glm-flash-latest");
+        setModel(DEFAULT_OPENROUTER_MODEL);
       }
     } else {
       if (googleInteg?.config) {
@@ -205,10 +206,10 @@ export default function AiIntegrationPage() {
                         <SelectValue placeholder="Select model..." />
                       </SelectTrigger>
                       <SelectContent>
+                        <SelectItem value={DEFAULT_OPENROUTER_MODEL}>Google Gemini 3.8 Flash ({DEFAULT_OPENROUTER_MODEL}) — recommended</SelectItem>
                         <SelectItem value="~z-ai/glm-flash-latest">GLM Flash Latest (~z-ai/glm-flash-latest)</SelectItem>
                         <SelectItem value="z-ai/glm-5.3">GLM 5.3 (z-ai/glm-5.3)</SelectItem>
-                        <SelectItem value="google/gemini-2.5-flash">Google Gemini 2.5 Flash (google/gemini-2.5-flash)</SelectItem>
-                        <SelectItem value="anthropic/claude-3.5-sonnet">Anthropic Claude 3.5 Sonnet (anthropic/claude-3.5-sonnet)</SelectItem>
+                        <SelectItem value="anthropic/claude-sonnet-5.5">Anthropic Claude Sonnet 5.5 (anthropic/claude-sonnet-5.5)</SelectItem>
                         <SelectItem value="~openai/gpt-sol-latest">OpenAI GPT Sol Latest (~openai/gpt-sol-latest)</SelectItem>
                         <SelectItem value="openai/gpt-4o-mini">OpenAI GPT-4o Mini (openai/gpt-4o-mini)</SelectItem>
                         <SelectItem value="meta-llama/llama-3.3-70b-instruct">Meta Llama 3.3 70B (meta-llama/llama-3.3-70b-instruct)</SelectItem>
