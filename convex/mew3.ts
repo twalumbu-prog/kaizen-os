@@ -8,6 +8,7 @@ import { normalizeDate, normalizeMethod } from "./lib/mew3/recon";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { addDays } from "./lib/mew3/recon";
+import { EXPORT_KINDS, latestPerDay } from "./lib/mew3/export";
 
 /**
  * MEW3 Apartments — Finance's daily reports and the reconciliation that
@@ -378,5 +379,71 @@ export const listEnabled = internalQuery({
       ? await ctx.db.query("automations").withIndex("by_orgId", (q) => q.eq("orgId", orgId)).collect()
       : await ctx.db.query("automations").collect();
     return all.filter((a) => a.enabled && a.kind === KIND).map((a) => ({ _id: a._id, orgId: a.orgId }));
+  },
+});
+
+/**
+ * What the key-protected export (GET /api/mew3/records) returns: the latest reading of each
+ * guest register, receipts and proof-of-deposit document in a date range, for the MEW3 automation's org.
+ */
+export const exportRecords = internalQuery({
+  args: { from: v.string(), to: v.string(), kinds: v.array(v.string()) },
+  handler: async (ctx, { from, to, kinds }) => {
+    const enabled = (await ctx.db.query("automations").collect()).filter((a) => a.enabled && a.kind === KIND);
+    const orgIds = [...new Set(enabled.map((a) => a.orgId))];
+    if (orgIds.length !== 1) return { ok: false as const, error: orgIds.length ? "More than one organization has the MEW3 reconciliation enabled." : "The MEW3 reconciliation is not enabled." };
+    const orgId = orgIds[0];
+    const found = [];
+    for (const kind of kinds.filter((k) => (EXPORT_KINDS as readonly string[]).includes(k))) {
+      found.push(
+        ...(await ctx.db
+          .query("extractedRecords")
+          .withIndex("by_orgId_kind_date", (q) => q.eq("orgId", orgId).eq("kind", kind).gte("date", from).lte("date", to))
+          .collect()),
+      );
+    }
+    return {
+      ok: true as const,
+      records: latestPerDay(found).map((r) => ({
+        kind: r.kind,
+        date: r.date,
+        submissionId: r.submissionId as string,
+        extractedAt: r.extractedAt,
+        rows: JSON.parse(r.rows) as unknown,
+      })),
+    };
+  },
+});
+
+/** The day's latest proof-of-deposit reading, plus the automation (and its settings) it belongs to. */
+export const depositsForDay = internalQuery({
+  args: { orgId: v.id("organizations"), date: v.string() },
+  handler: async (ctx, { orgId, date }) => {
+    const automation = (await ctx.db.query("automations").withIndex("by_orgId", (q) => q.eq("orgId", orgId)).collect()).find((a) => a.enabled && a.kind === KIND);
+    if (!automation) return null;
+    const rows = await ctx.db
+      .query("extractedRecords")
+      .withIndex("by_orgId_kind_date", (q) => q.eq("orgId", orgId).eq("kind", "deposits").eq("date", date))
+      .collect();
+    const latest = latestPerDay(rows)[0];
+    return { automationId: automation._id, config: automation.config ?? null, rows: latest ? latest.rows : null };
+  },
+});
+
+/** What was last sent to MoneyWise for a day, so a re-run only sends what changed. */
+export const getPushState = internalQuery({
+  args: { automationId: v.id("automations"), itemId: v.string() },
+  handler: async (ctx, { automationId, itemId }) => {
+    const row = await ctx.db.query("automationProcessed").withIndex("by_automationId_itemId", (q) => q.eq("automationId", automationId).eq("itemId", itemId)).first();
+    return row?.note ?? null;
+  },
+});
+
+export const savePushState = internalMutation({
+  args: { automationId: v.id("automations"), itemId: v.string(), note: v.string() },
+  handler: async (ctx, { automationId, itemId, note }) => {
+    const row = await ctx.db.query("automationProcessed").withIndex("by_automationId_itemId", (q) => q.eq("automationId", automationId).eq("itemId", itemId)).first();
+    if (row) await ctx.db.patch(row._id, { note });
+    else await ctx.db.insert("automationProcessed", { automationId, itemId, note });
   },
 });

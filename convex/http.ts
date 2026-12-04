@@ -2,6 +2,7 @@ import { httpRouter } from "convex/server";
 import { httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { auth } from "./auth";
+import { constantTimeEqual, parseExportQuery, presentedKey } from "./lib/mew3/export";
 import { metaSignatureValid, parseMetaWebhook } from "./lib/metaWebhook";
 
 const http = httpRouter();
@@ -206,6 +207,40 @@ http.route({
   }),
 });
 
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+
+async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * MEW3's daily Finance documents as Kaizen read them, for other systems (MoneyWise, reports) to pull.
+ *   GET /api/mew3/records?from=YYYY-MM-DD&to=YYYY-MM-DD&kind=guestRegister,receipts,deposits
+ * Auth: `Authorization: Bearer <key>` or `X-Api-Key`, matched against the MEW3_EXPORT_KEY environment variable.
+ * Read-only. Returns the latest reading of each document per day.
+ */
+http.route({
+  path: "/api/mew3/records",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    const secret = process.env.MEW3_EXPORT_KEY;
+    if (!secret) return json({ error: "The MEW3 export is not configured" }, 503);
+    const presented = presentedKey(request.headers);
+    if (!presented) return json({ error: "Missing API key", hint: "Send it as Authorization: Bearer <key> or X-Api-Key." }, 401);
+    // Compare fixed-length digests so neither the key's length nor where it differs can be timed.
+    if (!constantTimeEqual(await sha256Hex(presented), await sha256Hex(secret))) return json({ error: "Invalid API key" }, 401);
+
+    const query = parseExportQuery(new URL(request.url).searchParams);
+    if (!query.ok) return json({ error: query.error }, 400);
+
+    const result = await ctx.runQuery(internal.mew3.exportRecords, { from: query.from, to: query.to, kinds: query.kinds });
+    if (!result.ok) return json({ error: result.error }, 404);
+    return json({ from: query.from, to: query.to, count: result.records.length, records: result.records });
+  }),
+});
+
 /**
  * Meta webhook for WhatsApp, Facebook Messenger and Instagram DMs.
  * Set the callback URL to <site>/api/meta/webhook with the verify token in META_WEBHOOK_VERIFY_TOKEN;
@@ -286,4 +321,3 @@ http.route({
 });
 
 export default http;
-

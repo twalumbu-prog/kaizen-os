@@ -591,6 +591,7 @@ export const fetchDayTransactions = internalAction({
     return txns;
   },
 });
+
 // ── Sales ─────────────────────────────────────────────────────────────────────
 
 /**
@@ -622,3 +623,54 @@ export const postSale = internalAction({
   },
 });
 
+// ── Statement lines (proof of deposit → MoneyWise external wallet) ─────────────
+
+/** The org's MoneyWise external wallets (banks, mobile money), by id and name. */
+export const listExternalWallets = internalAction({
+  args: { orgId: v.id("organizations") },
+  handler: async (ctx, { orgId }): Promise<Array<{ id: string; name: string }>> => {
+    const token = await tokenForOrg(ctx, orgId);
+    const res = (await mwpFetch(token, "/external-wallets")) as { data?: Array<{ id: string; name: string }> };
+    return (res.data ?? []).map((w) => ({ id: w.id, name: w.name }));
+  },
+});
+
+/**
+ * Sends a day's deposit lines to a MoneyWise external wallet. When an earlier import of the same day
+ * is given it is removed first, so a corrected reading replaces the old one rather than adding to it.
+ * Needs the `write` scope.
+ */
+export const replaceStatementLines = internalAction({
+  args: {
+    orgId: v.id("organizations"),
+    walletId: v.string(),
+    previousBatchId: v.optional(v.string()),
+    lines: v.array(
+      v.object({
+        date: v.string(),
+        description: v.string(),
+        reference: v.optional(v.string()),
+        money_in: v.number(),
+        external_id: v.string(),
+      }),
+    ),
+  },
+  handler: async (ctx, { orgId, walletId, previousBatchId, lines }): Promise<{ batchId: string | null; imported: number; duplicatesSkipped: number }> => {
+    const token = await tokenForOrg(ctx, orgId);
+    const wallet = encodeURIComponent(walletId);
+    if (previousBatchId) {
+      try {
+        await mwpFetch(token, `/external-wallets/${wallet}/statement-imports/${encodeURIComponent(previousBatchId)}`, { method: "DELETE" });
+      } catch (err) {
+        // Already gone (404) is fine; anything else must stop us adding a second copy on top.
+        if (!/ 404:/.test(err instanceof Error ? err.message : String(err))) throw err;
+      }
+    }
+    if (lines.length === 0) return { batchId: null, imported: 0, duplicatesSkipped: 0 };
+    const res = (await mwpFetch(token, `/external-wallets/${wallet}/statement-lines`, {
+      method: "POST",
+      body: JSON.stringify({ lines }),
+    })) as { import_batch_id: string; imported: number; duplicates_skipped: number };
+    return { batchId: res.import_batch_id, imported: res.imported, duplicatesSkipped: res.duplicates_skipped };
+  },
+});
