@@ -98,7 +98,7 @@ export function planSales(date: string, receipts: Receipt[], guests: GuestStay[]
       return {
         key,
         receiptNumber: r.receiptNumber,
-        guestName: r.guestName || g?.guestName || "Guest",
+        guestName: [r.guestName, g?.guestName].find((n) => n && n !== "(no name)") ?? "Guest",
         phone: g?.phone ?? null,
         room: r.room ?? g?.room ?? null,
         checkIn: r.checkIn ?? g?.checkIn ?? null,
@@ -132,7 +132,8 @@ export function saleRequest(date: string, s: PlannedSale & { ledger: SaleLedger 
     date,
     amount: s.amount,
     account_type: s.ledger,
-    ...(s.guestName ? { customer_name: s.guestName } : {}),
+    // A nameless receipt is still a sale, but it must not create a customer called "Guest".
+    ...(s.guestName && s.guestName !== "Guest" ? { customer_name: s.guestName } : {}),
     ...(s.phone ? { customer_phone: s.phone } : {}),
     items: [{ name: saleItemName(s), income_account: "Accommodation Revenue", quantity: 1, price: s.amount }],
   };
