@@ -265,7 +265,7 @@ export const runOnDocumentSubmitted = internalAction({
     // Receipts become draft MoneyWise sales, waiting for Finance's approval.
     await ctx.runAction(internal.mew3Sales.prepareDay, { orgId, date }).catch(() => undefined);
     // Proof of deposit goes to MoneyWise as statement lines; it never throws and does nothing until a wallet is clear.
-    await ctx.runAction(internal.mew3Push.pushDeposits, { orgId, date });
+    if (!(await ctx.runQuery(internal.mew3Upload.isHeld, { orgId, date }))) await ctx.runAction(internal.mew3Push.pushDeposits, { orgId, date });
   },
 });
 

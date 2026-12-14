@@ -70,6 +70,7 @@ import type * as mew3 from "../mew3.js";
 import type * as mew3Push from "../mew3Push.js";
 import type * as mew3Recon from "../mew3Recon.js";
 import type * as mew3Sales from "../mew3Sales.js";
+import type * as mew3Upload from "../mew3Upload.js";
 import type * as migrateMultiTenancy from "../migrateMultiTenancy.js";
 import type * as moneywise from "../moneywise.js";
 import type * as organizations from "../organizations.js";
@@ -177,6 +178,7 @@ declare const fullApi: ApiFromModules<{
   mew3Push: typeof mew3Push;
   mew3Recon: typeof mew3Recon;
   mew3Sales: typeof mew3Sales;
+  mew3Upload: typeof mew3Upload;
   migrateMultiTenancy: typeof migrateMultiTenancy;
   moneywise: typeof moneywise;
   organizations: typeof organizations;

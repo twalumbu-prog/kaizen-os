@@ -158,7 +158,8 @@ export const prepareDay = internalAction({
     const mw = (await moneywiseDay(ctx, orgId, date)) ?? [];
     const planned = planSales(date, receipts, guests, mw).map((p) => ({ ...p, ledger: p.ledger ?? cfg.defaultLedger }));
     await ctx.runMutation(internal.mew3Sales.saveDrafts, { orgId, date, planned: JSON.stringify(planned) });
-    if (cfg.autoPost && planned.length) {
+    // A day submitted by the platform team waits until its figures have been checked (mew3Upload.release).
+    if (cfg.autoPost && planned.length && !(await ctx.runQuery(internal.mew3Upload.isHeld, { orgId, date }))) {
       const n = await ctx.runMutation(internal.mew3Sales.approveReady, { orgId, date });
       if (n > 0) await ctx.runAction(internal.mew3Sales.postApproved, { orgId, date });
     }
