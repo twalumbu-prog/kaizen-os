@@ -1,9 +1,9 @@
-import { action } from "./_generated/server";
+import { internalAction } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { GoogleGenAI } from "@google/genai";
 
-export const runReview = action({
+export const runReview = internalAction({
   args: { 
     submissionId: v.id("submissions"),
     orgId: v.id("organizations")

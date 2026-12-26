@@ -9,7 +9,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Copy, Check } from "lucide-react";
+import { Copy, Check, RefreshCw } from "lucide-react";
+import { errorMessage } from "@/lib/error-message";
 import { useState } from "react";
 import {
   Select,
@@ -39,12 +40,28 @@ const NO_DEPARTMENT = "__none__";
 export default function TeamMembersPage() {
   const me = useQuery(api.profiles.getMe);
   const org = useQuery(api.organizations.getPrimary);
+  const invite = useQuery(api.organizations.getInviteCode, me?.role === "admin" ? {} : "skip");
+  const rotateInviteCode = useMutation(api.organizations.rotateInviteCode);
   const [copied, setCopied] = useState(false);
+  const [rotating, setRotating] = useState(false);
+
+  async function replaceInviteCode() {
+    if (!window.confirm("Generate a new invite code? The current one will stop working. People who already joined are not affected.")) return;
+    setRotating(true);
+    try {
+      await rotateInviteCode({});
+      toast.success("New invite code ready to share");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setRotating(false);
+    }
+  }
 
   function copyInviteCode(e?: React.MouseEvent) {
     if (e) e.preventDefault();
-    if (!org?._id) return;
-    navigator.clipboard.writeText(org._id).then(() => {
+    if (!invite) return;
+    navigator.clipboard.writeText(invite.code).then(() => {
       setCopied(true);
       toast.success("Invite code copied to clipboard");
       setTimeout(() => setCopied(false), 2000);
@@ -109,12 +126,12 @@ export default function TeamMembersPage() {
                   Share this code with people who want to join {org?.name ?? "your organization"}.
                   They paste it into the "Invite Code" field on the sign-up page.
                 </p>
-                {!org ? (
+                {!invite ? (
                   <Skeleton className="h-10 w-full rounded-lg mt-4" />
                 ) : (
                   <div className="flex items-center gap-2 mt-4">
                     <code className="flex-1 rounded-md border bg-muted px-3 py-2 font-mono text-sm break-all">
-                      {org._id}
+                      {invite.code}
                     </code>
                     <Button
                       variant="outline"
@@ -130,6 +147,23 @@ export default function TeamMembersPage() {
                       <span className="ml-1">{copied ? "Copied" : "Copy"}</span>
                     </Button>
                   </div>
+                )}
+                {invite?.isLegacy && (
+                  <p className="text-sm text-muted-foreground">
+                    This is your organization&apos;s old-style code, which every member can see.
+                    Generate a new one to keep it to admins.
+                  </p>
+                )}
+                {invite && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={rotating}
+                    onClick={replaceInviteCode}
+                  >
+                    <RefreshCw className="size-4" />
+                    <span className="ml-1">{rotating ? "Generating…" : "Generate new code"}</span>
+                  </Button>
                 )}
               </div>
             </DropdownMenuContent>

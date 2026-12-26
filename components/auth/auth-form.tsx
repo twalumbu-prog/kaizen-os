@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
+import { errorMessage } from "@/lib/error-message";
 import { Eye, EyeOff } from "lucide-react";
 
 export function AuthForm({ flow }: { flow: "signIn" | "signUp" }) {
@@ -29,16 +30,15 @@ export function AuthForm({ flow }: { flow: "signIn" | "signUp" }) {
       // Signing up with an email that already has an account just signs in, so
       // the auth callback never sees the invite code. Join explicitly; this is
       // a no-op for brand-new users who were already added by the callback.
-      const inviteCode = flow === "signUp" ? String(formData.get("orgName") ?? "").trim() : "";
+      const inviteCode = flow === "signUp" ? String(formData.get("inviteCode") ?? "").trim() : "";
       if (inviteCode) await joinOrg({ inviteCode });
       router.push("/");
-    } catch (err: any) {
+    } catch (err) {
       console.error("Auth Error:", err);
-      const errorMessage = err?.message || (typeof err === "string" ? err : "Unknown error");
       toast.error(
         flow === "signIn"
-          ? `Sign in failed: ${errorMessage}`
-          : `Failed to join organization: ${errorMessage}`,
+          ? `Sign in failed: ${errorMessage(err)}`
+          : `Failed to join organization: ${errorMessage(err)}`,
       );
     } finally {
       setSubmitting(false);
@@ -66,8 +66,8 @@ export function AuthForm({ flow }: { flow: "signIn" | "signUp" }) {
                 <Input id="name" name="name" required autoComplete="name" />
               </div>
               <div className="flex flex-col gap-2">
-                <Label htmlFor="orgName">Invite Code</Label>
-                <Input id="orgName" name="orgName" required placeholder="Paste your invite code here" />
+                <Label htmlFor="inviteCode">Invite Code</Label>
+                <Input id="inviteCode" name="inviteCode" required placeholder="Paste your invite code here" />
               </div>
             </>
           )}

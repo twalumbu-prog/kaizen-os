@@ -1,8 +1,14 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { requireProfile } from "./lib/roles";
-import type { Id } from "./_generated/dataModel";
+import { INVALID_INVITE_CODE, addToOrg, findOrgByInviteCode, newInviteCode } from "./lib/inviteCodes";
+import { requireProfile, requireRole } from "./lib/roles";
+import type { Doc } from "./_generated/dataModel";
+
+/** What any member may see of their organization. The invite code is for admins only. */
+function publicOrg(org: Doc<"organizations">) {
+  return { _id: org._id, _creationTime: org._creationTime, name: org.name };
+}
 
 /** Returns the currently active organization for the authenticated user. */
 export const getPrimary = query({
@@ -13,7 +19,8 @@ export const getPrimary = query({
 
     try {
       const profile = await requireProfile(ctx);
-      return await ctx.db.get(profile.orgId);
+      const org = await ctx.db.get(profile.orgId);
+      return org ? publicOrg(org) : null;
     } catch {
       return null;
     }
@@ -37,7 +44,7 @@ export const listMyOrgs = query({
       .filter((o): o is NonNullable<typeof o> => o !== null)
       .map((org) => {
         const profile = profiles.find((p) => p.orgId === org._id)!;
-        return { ...org, role: profile.role };
+        return { ...publicOrg(org), role: profile.role };
       });
   },
 });
@@ -74,21 +81,16 @@ export const createOrg = mutation({
     const trimmedName = name.trim();
     if (!trimmedName) throw new Error("Organization name is required");
 
-    const orgId = await ctx.db.insert("organizations", { name: trimmedName });
-
-    await ctx.db.insert("profiles", {
-      userId,
-      orgId,
-      role: "admin",
-      name: user.name ?? user.email ?? "User",
+    const orgId = await ctx.db.insert("organizations", {
+      name: trimmedName,
+      inviteCode: newInviteCode(),
     });
-
-    await ctx.db.patch(userId, { selectedOrgId: orgId });
+    await addToOrg(ctx, { userId, orgId, name: user.name ?? user.email ?? "User" });
     return orgId;
   },
 });
 
-/** Joins an organization via an invite code (orgId or org name) for the authenticated user. */
+/** Joins an organization with its invite code. The organization's name is not accepted. */
 export const joinOrgByInviteCode = mutation({
   args: { inviteCode: v.string() },
   handler: async (ctx, { inviteCode }) => {
@@ -98,53 +100,37 @@ export const joinOrgByInviteCode = mutation({
     const user = await ctx.db.get(userId);
     if (!user) throw new Error("User record not found");
 
-    const trimmedCode = inviteCode.trim();
-    if (!trimmedCode) throw new Error("Invite code is required");
+    const org = await findOrgByInviteCode(ctx, inviteCode);
+    if (!org) throw new ConvexError(INVALID_INVITE_CODE);
 
-    // 1. Try to find org by ID
-    let orgId: Id<"organizations"> | null = null;
-    const normalizedId = await ctx.db.normalizeId("organizations", trimmedCode);
-    if (normalizedId) {
-      const org = await ctx.db.get(normalizedId);
-      if (org) orgId = org._id;
-    }
+    await addToOrg(ctx, { userId, orgId: org._id, name: user.name ?? user.email ?? "User" });
+    return org._id;
+  },
+});
 
-    // 2. Try to find org by Name
-    if (!orgId) {
-      const orgByName = await ctx.db
-        .query("organizations")
-        .filter((q) => q.eq(q.field("name"), trimmedCode))
-        .first();
-      if (orgByName) orgId = orgByName._id;
-    }
+/**
+ * The code to share with new members. `isLegacy` marks an organization still
+ * using its id as the code, which every member can see.
+ */
+export const getInviteCode = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) return null;
+    const profile = await requireProfile(ctx);
+    if (profile.role !== "admin") return null;
+    const org = await ctx.db.get(profile.orgId);
+    if (!org) return null;
+    return { code: org.inviteCode ?? org._id, isLegacy: org.inviteCode === undefined };
+  },
+});
 
-    if (!orgId) {
-      throw new Error("Organization not found for that invite code");
-    }
-
-    // Check if user already has a profile in this org
-    const existingProfile = await ctx.db
-      .query("profiles")
-      .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
-      .filter((q) => q.eq(q.field("userId"), userId))
-      .unique();
-
-    if (!existingProfile) {
-      const firstInOrg = await ctx.db
-        .query("profiles")
-        .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
-        .first();
-      const role = firstInOrg === null ? "admin" : "employee";
-
-      await ctx.db.insert("profiles", {
-        userId,
-        orgId,
-        role,
-        name: user.name ?? user.email ?? "User",
-      });
-    }
-
-    await ctx.db.patch(userId, { selectedOrgId: orgId });
-    return orgId;
+/** Replaces the invite code; the old one stops working at once. Members are unaffected. */
+export const rotateInviteCode = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const profile = await requireRole(ctx, ["admin"]);
+    await ctx.db.patch(profile.orgId, { inviteCode: newInviteCode() });
+    return null;
   },
 });

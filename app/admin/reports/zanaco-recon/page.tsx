@@ -70,7 +70,7 @@ export default function ZanacoReconPage() {
 
     if (recon.mfFile?.storageId && !mfData && !loadingMf) {
       setLoadingMf(true);
-      getMfFileData({ storageId: recon.mfFile.storageId as any })
+      getMfFileData({ submissionId: recon.mfFile.submissionId })
         .then(setMfData)
         .catch(() => {}) // silent; user can re-fetch live
         .finally(() => setLoadingMf(false));
@@ -78,7 +78,7 @@ export default function ZanacoReconPage() {
 
     if (recon.bankFile?.storageId && !bankData && !loadingBank) {
       setLoadingBank(true);
-      parseBankFile({ storageId: recon.bankFile.storageId as any, date })
+      parseBankFile({ submissionId: recon.bankFile.submissionId, date })
         .then(setBankData)
         .catch(() => toast.error("Failed to parse bank statement."))
         .finally(() => setLoadingBank(false));
@@ -134,7 +134,7 @@ export default function ZanacoReconPage() {
       // Parse immediately
       setLoadingBank(true);
       setBankData(null);
-      parseBankFile({ storageId, date })
+      parseBankFile({ submissionId: recon.submission._id, date })
         .then(setBankData)
         .catch(() => toast.error("File uploaded but could not be parsed."))
         .finally(() => setLoadingBank(false));

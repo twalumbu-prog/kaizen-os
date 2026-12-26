@@ -112,6 +112,8 @@ async function doTokenRefresh(
 async function getMwpToken(ctx: ActionCtx): Promise<{ token: string; orgId: Id<"organizations"> }> {
   const profile = await ctx.runQuery(api.profiles.getMe, {});
   if (!profile) throw new Error("Not authenticated");
+  // Wallets, balances and transactions: not for every employee.
+  if (profile.role === "employee") throw new Error("Only managers and admins can view MoneyWise data");
   return { token: await tokenForOrg(ctx, profile.orgId), orgId: profile.orgId };
 }
 
@@ -534,6 +536,8 @@ export const createPaymentLink = action({
     expiresAt: v.optional(v.string()),
   },
   handler: async (ctx, { amount, currency, description, expiresAt }): Promise<unknown> => {
+    const profile = await ctx.runQuery(api.profiles.getMe, {});
+    if (profile?.role !== "admin") throw new Error("Only admins can create payment links");
     const { token } = await getMwpToken(ctx);
     return mwpFetch(token, "/payment-links", {
       method: "POST",

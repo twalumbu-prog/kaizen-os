@@ -7,7 +7,7 @@ import type { Id } from "./_generated/dataModel";
 import { parseBankCsv } from "./lib/parsers/csv";
 import { parseZanacoBankXls } from "./lib/parsers/zanacoBankXls";
 import type { MfTransaction } from "./masterfees";
-import { dayBounds } from "./zanacoReconDb";
+import { BANK_FILE_LABEL, MF_FILE_LABEL, dayBounds } from "./zanacoReconDb";
 
 export { KIND } from "./zanacoReconDb";
 
@@ -120,12 +120,20 @@ export const processDate = internalAction({
   },
 });
 
+/**
+ * These two take the submission rather than a storage id, so the file read is
+ * always one attached to a reconciliation the caller is allowed to work on.
+ */
 export const parseBankFile = action({
-  args: { storageId: v.id("_storage"), date: v.optional(v.string()) },
-  handler: async (ctx, { storageId, date }): Promise<{
+  args: { submissionId: v.id("submissions"), date: v.optional(v.string()) },
+  handler: async (ctx, { submissionId, date }): Promise<{
     credits: Array<{ date: string; description: string; amount: number }>;
     total: number;
   }> => {
+    const storageId = await ctx.runQuery(internal.zanacoReconDb.authorizedFile, {
+      submissionId,
+      label: BANK_FILE_LABEL,
+    });
     const blob = await ctx.storage.get(storageId);
     if (!blob) throw new Error("File not found in storage");
 
@@ -145,11 +153,15 @@ export const parseBankFile = action({
 });
 
 export const getMfFileData = action({
-  args: { storageId: v.id("_storage") },
-  handler: async (ctx, { storageId }): Promise<{
+  args: { submissionId: v.id("submissions") },
+  handler: async (ctx, { submissionId }): Promise<{
     transactions: MfTransaction[];
     total: number;
   }> => {
+    const storageId = await ctx.runQuery(internal.zanacoReconDb.authorizedFile, {
+      submissionId,
+      label: MF_FILE_LABEL,
+    });
     const blob = await ctx.storage.get(storageId);
     if (!blob) throw new Error("MF data file not found");
     const text = await blob.text();

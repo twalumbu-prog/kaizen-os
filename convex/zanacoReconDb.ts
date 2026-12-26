@@ -1,7 +1,10 @@
 import { v } from "convex/values";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { getAuthUserId } from "@convex-dev/auth/server";
+import { findOrgTemplate, requireProfile } from "./lib/roles";
+import { assertCanActOnSubmission } from "./submissions";
 
 export const KIND = "zanacoBankRecon";
 export const TEMPLATE_NAME = "Zanaco Bank Reconciliation";
@@ -217,17 +220,38 @@ export const upsertSubmission = internalMutation({
 
 // ── Public API ───────────────────────────────────────────────────────────────
 
+/** Throws unless this is a Zanaco reconciliation the caller may work on. */
+async function requireRecon(ctx: QueryCtx | MutationCtx, submissionId: Id<"submissions">) {
+  const profile = await requireProfile(ctx);
+  const submission = await ctx.db.get(submissionId);
+  if (!submission) throw new Error("Submission not found");
+  await assertCanActOnSubmission(ctx, profile, submission, "work on");
+  const template = await findOrgTemplate(ctx, profile, submission.templateId);
+  if (template?.validatorKey !== KIND) throw new Error("Submission not found");
+}
+
+/** The stored file behind one of a reconciliation's two slots, for the actions that read it. */
+export const authorizedFile = internalQuery({
+  args: { submissionId: v.id("submissions"), label: v.string() },
+  handler: async (ctx, { submissionId, label }) => {
+    await requireRecon(ctx, submissionId);
+    const file = await ctx.db
+      .query("submissionFiles")
+      .withIndex("by_submissionId", (q) => q.eq("submissionId", submissionId))
+      .filter((q) => q.eq(q.field("label"), label))
+      .first();
+    if (!file) throw new Error("File not found");
+    return file.storageId;
+  },
+});
+
 export const getReconForDate = query({
   args: { date: v.string() },
   handler: async (ctx, { date }) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) return null;
 
-    const profile = await ctx.db
-      .query("profiles")
-      .withIndex("by_userId", (q) => q.eq("userId", userId))
-      .first();
-    if (!profile) return null;
+    const profile = await requireProfile(ctx);
 
     const depts = await ctx.db
       .query("departments")
@@ -283,6 +307,7 @@ export const attachBankStatement = mutation({
     ),
   },
   handler: async (ctx, args) => {
+    await requireRecon(ctx, args.submissionId);
     const existing = await ctx.db
       .query("submissionFiles")
       .withIndex("by_submissionId", (q) => q.eq("submissionId", args.submissionId))

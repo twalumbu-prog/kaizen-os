@@ -4,7 +4,7 @@ import { action, internalAction, internalMutation, mutation, query } from "./_ge
 import type { ActionCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { api, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { extractAccountRows } from "./lib/qbExtract";
 import { Composio } from "@composio/core";
 
@@ -145,7 +145,7 @@ async function ensureFreshAccessToken(
 }
 
 // A background job to periodically sync data
-export const syncTransactions = action({
+export const syncTransactions = internalAction({
   args: { orgId: v.id("organizations") },
   handler: async (ctx, args) => {
     // 1. Fetch integration config for this org
@@ -199,11 +199,15 @@ export const getAuthUrl = action({
         managedConfig?.id ?? (await composio.authConfigs.create("quickbooks")).id;
 
       // Use a separate callback URL so the handler knows this came from Composio.
-      // Encode the orgId in the URL so the callback can resolve it without needing
-      // it from the Composio response (ConnectedAccountRetrieveResponse has no userId).
+      // The one-time token says which organization asked, so nobody can hand the
+      // callback an organization of their choosing.
+      const state = await ctx.runMutation(internal.lib.oauthState.createState, {
+        orgId: profile.orgId,
+        provider: "quickbooks",
+      });
       const composioCallbackUrl =
         args.redirectUri.replace("/api/quickbooks/callback", "/api/quickbooks/composio-callback") +
-        `?orgId=${profile.orgId}`;
+        `?kaizen_state=${state}`;
 
       const connectionRequest = await composio.connectedAccounts.link(
         profile.orgId,
@@ -343,10 +347,21 @@ export const handleCallback = internalAction({
 export const handleComposioCallback = internalAction({
   args: {
     connectedAccountId: v.string(),
-    orgId: v.id("organizations"),
+    state: v.string(),
     realmId: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<CallbackResult> => {
+    let orgId: Id<"organizations">;
+    try {
+      orgId = await ctx.runMutation(internal.lib.oauthState.consumeState, {
+        token: args.state,
+        provider: "quickbooks",
+      });
+    } catch (e) {
+      console.error("Composio QB callback: invalid state", e);
+      return { success: false };
+    }
+
     const composioKey = process.env.COMPOSIO_API_KEY;
     if (!composioKey) {
       console.error("COMPOSIO_API_KEY not set in environment");
@@ -355,6 +370,18 @@ export const handleComposioCallback = internalAction({
 
     try {
       const composio = getComposioClient();
+
+      // The account must be one this organization connected (getAuthUrl links it
+      // under the org's id), not another organization's id pasted into the URL.
+      const own = await composio.connectedAccounts.list({
+        userIds: [orgId],
+        toolkitSlugs: ["quickbooks"],
+        limit: 100,
+      });
+      if (!own.items.some((a) => a.id === args.connectedAccountId)) {
+        console.error("Composio QB callback: connected account does not belong to this organization");
+        return { success: false };
+      }
 
       let account = await composio.connectedAccounts.get(args.connectedAccountId);
       let attempts = 0;
@@ -436,7 +463,7 @@ export const handleComposioCallback = internalAction({
       }
 
       await ctx.runMutation(internal.integrations.updateIntegrationStatusInternal, {
-        orgId: args.orgId,
+        orgId,
         provider: "quickbooks",
         status: "active",
         config: JSON.stringify({
@@ -448,7 +475,7 @@ export const handleComposioCallback = internalAction({
         }),
       });
 
-      return { success: true, orgId: args.orgId };
+      return { success: true, orgId };
     } catch (e) {
       console.error("Composio QB callback error", e);
       return { success: false };
@@ -830,22 +857,34 @@ export const debugConnection = action({
   },
 });
 
+/**
+ * QuickBooks figures go to managers, admins and the employees assigned to the
+ * report that needs them. Being able to open a submission is not enough: any
+ * employee can start one for any report in the organization.
+ */
+async function requireQuickBooksReport(ctx: ActionCtx, submissionId: Id<"submissions">) {
+  const access: {
+    profile: Doc<"profiles">;
+    submission: Doc<"submissions">;
+    template: Doc<"reportTemplates">;
+    isAssigned: boolean;
+  } = await ctx.runQuery(internal.submissions.authorizeSubmission, { submissionId, action: "sync" });
+  if (access.profile.role === "employee" && !access.isAssigned) {
+    throw new Error("This report isn't assigned to you");
+  }
+  return access;
+}
+
 export const fetchLedgerForPeriod = action({
   args: {
     templateId: v.id("reportTemplates"),
     submissionId: v.id("submissions"),
   },
   handler: async (ctx, args) => {
-    const profile = await ctx.runQuery(api.profiles.getMe, {});
-    if (!profile) throw new Error("Not authenticated");
-
-    const template = await ctx.runQuery(api.reportTemplates.get, { templateId: args.templateId });
-    if (!template) throw new Error("Template not found");
+    const { profile, template, submission } = await requireQuickBooksReport(ctx, args.submissionId);
+    if (template._id !== args.templateId) throw new Error("Submission not found");
     if (!template.quickbooksAccountId) throw new Error("Template not mapped to a QuickBooks account");
-
-    const submissionInfo = await ctx.runQuery(api.submissions.getSubmission, { submissionId: args.submissionId });
-    if (!submissionInfo?.submission) throw new Error("Submission not found");
-    const { periodStart, periodEnd } = submissionInfo.submission;
+    const { periodStart, periodEnd } = submission;
 
     const integration = await ctx.runQuery(internal.integrations.getInternalIntegration, {
       orgId: profile.orgId,
@@ -956,12 +995,9 @@ export const fetchPayrollJournalEntries = action({
     submissionId: v.id("submissions"),
   },
   handler: async (ctx, { submissionId }) => {
-    const profile = await ctx.runQuery(api.profiles.getMe, {});
-    if (!profile) throw new Error("Not authenticated");
-
-    const submissionInfo = await ctx.runQuery(api.submissions.getSubmission, { submissionId });
-    if (!submissionInfo?.submission) throw new Error("Submission not found");
-    const { periodStart, periodEnd } = submissionInfo.submission;
+    const { profile, template, submission } = await requireQuickBooksReport(ctx, submissionId);
+    if (template.validatorKey !== "payroll") throw new Error("This report does not use payroll data");
+    const { periodStart, periodEnd } = submission;
 
     const integration = await ctx.runQuery(internal.integrations.getInternalIntegration, {
       orgId: profile.orgId,

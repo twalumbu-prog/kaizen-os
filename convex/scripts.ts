@@ -1,4 +1,4 @@
-import { mutation } from "./_generated/server";
+import { internalMutation } from "./_generated/server";
 
 const STATUTORY_RULES = [
   { key: "payePaidOnTime", label: "PAYE Paid on Time", enabled: true },
@@ -22,7 +22,7 @@ const PAYROLL_RULES = [
   { key: "journalBalanced", label: "Journal Balanced", enabled: true },
 ];
 
-export const updateStatutoryAndPayroll = mutation({
+export const updateStatutoryAndPayroll = internalMutation({
   args: {},
   handler: async (ctx) => {
     const org = await ctx.db

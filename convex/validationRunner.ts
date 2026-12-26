@@ -88,17 +88,8 @@ async function loadAiConfig(
     }
   }
 
-  // 3. Check ANY active AI integration saved in the database
-  const activeDbInteg = await ctx.runQuery(internal.integrations.getActiveAiIntegration);
-  if (activeDbInteg && activeDbInteg.apiKey) {
-    return {
-      apiKey: activeDbInteg.apiKey,
-      model: activeDbInteg.model || (activeDbInteg.provider === "openrouter" ? DEFAULT_OPENROUTER_MODEL : DEFAULT_GOOGLE_MODEL),
-      provider: activeDbInteg.provider,
-    };
-  }
-
-  // 4. Environment variable fallback
+  // 3. The platform's own key. Never another organization's: that would bill them
+  // and send this organization's documents through their account.
   if (process.env.OPENROUTER_API_KEY) {
     return {
       apiKey: process.env.OPENROUTER_API_KEY,

@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { internalMutation, mutation } from "./_generated/server";
+import { internalMutation } from "./_generated/server";
 
 const BANK_RECONCILIATION_RULES = [
   { key: "openingBalance", label: "Opening balance must match", enabled: true, tolerance: 0.01 },
@@ -25,7 +25,7 @@ const BANK_RECONCILIATION_RULES = [
  *
  * Run with: npx convex run seed:seedFinance
  */
-export const seedFinance = mutation({
+export const seedFinance = internalMutation({
   args: {},
   handler: async (ctx) => {
     const existingOrg = await ctx.db.query("organizations").first();

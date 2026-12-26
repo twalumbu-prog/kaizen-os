@@ -119,7 +119,7 @@ export const organizationDashboard = query({
       );
 
       return {
-        organization: org,
+        organization: org && { _id: org._id, name: org.name },
         hasData: orgScoreHistory.length > 0,
         healthScore: orgScoreHistory[0]?.healthScore ?? 0,
         status: statusForScore(orgScoreHistory[0]?.healthScore ?? 0),

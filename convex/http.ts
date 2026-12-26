@@ -72,17 +72,16 @@ http.route({
     const url = new URL(request.url);
     const connectedAccountId =
       url.searchParams.get("connected_account_id") ?? url.searchParams.get("connectedAccountId");
-    const orgId = url.searchParams.get("orgId");
+    const state = url.searchParams.get("kaizen_state");
     const realmId = url.searchParams.get("realmId") ?? url.searchParams.get("realm_id");
 
-    if (!connectedAccountId || !orgId) {
-      return new Response("Missing connectedAccountId or orgId", { status: 400 });
+    if (!connectedAccountId || !state) {
+      return new Response("Missing connectedAccountId or kaizen_state", { status: 400 });
     }
 
     const result = await ctx.runAction(internal.quickbooks.handleComposioCallback, {
       connectedAccountId,
-      // Convex IDs are typed strings; cast is safe because we encoded a real orgId when building the URL
-      orgId: orgId as any,
+      state,
       realmId: realmId ?? undefined,
     });
 

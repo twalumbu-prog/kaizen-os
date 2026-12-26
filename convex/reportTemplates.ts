@@ -2,12 +2,20 @@ import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { AI_EXTRACTION_FIELD, CADENCE, CYCLE_CONFIG, FILE_TYPE, OUTCOME_BENCHMARK } from "./schema";
 const SHARING_MODE = v.union(v.literal("individual"), v.literal("shared"));
-import { requireProfile, requireRole } from "./lib/roles";
+import {
+  findOrgDepartment,
+  findOrgTemplate,
+  requireOrgDepartment,
+  requireOrgTemplate,
+  requireProfile,
+  requireRole,
+} from "./lib/roles";
 
 export const listByDepartment = query({
   args: { departmentId: v.id("departments") },
   handler: async (ctx, { departmentId }) => {
-    await requireProfile(ctx);
+    const profile = await requireProfile(ctx);
+    if (!(await findOrgDepartment(ctx, profile, departmentId))) return [];
     return await ctx.db
       .query("reportTemplates")
       .withIndex("by_departmentId", (q) => q.eq("departmentId", departmentId))
@@ -18,8 +26,8 @@ export const listByDepartment = query({
 export const get = query({
   args: { templateId: v.id("reportTemplates") },
   handler: async (ctx, { templateId }) => {
-    await requireProfile(ctx);
-    return await ctx.db.get(templateId);
+    const profile = await requireProfile(ctx);
+    return await findOrgTemplate(ctx, profile, templateId);
   },
 });
 
@@ -99,7 +107,8 @@ export const create = mutation({
     aiExtractionFields: v.optional(v.array(AI_EXTRACTION_FIELD)),
   },
   handler: async (ctx, args) => {
-    await requireRole(ctx, ["admin"]);
+    const profile = await requireRole(ctx, ["admin"]);
+    await requireOrgDepartment(ctx, profile, args.departmentId);
     assertEveryRequiredFileHasAFormat(args.requiredFiles);
     return await ctx.db.insert("reportTemplates", args);
   },
@@ -126,7 +135,8 @@ export const update = mutation({
     aiExtractionFields: v.optional(v.array(AI_EXTRACTION_FIELD)),
   },
   handler: async (ctx, { templateId, ...patch }) => {
-    await requireRole(ctx, ["admin"]);
+    const profile = await requireRole(ctx, ["admin"]);
+    await requireOrgTemplate(ctx, profile, templateId);
     if (patch.requiredFiles) assertEveryRequiredFileHasAFormat(patch.requiredFiles);
     const fields = Object.fromEntries(
       Object.entries(patch).filter(([, value]) => value !== undefined),
@@ -153,9 +163,8 @@ export const setRequiredFileReference = mutation({
     kind: v.union(v.literal("template"), v.literal("sample")),
   },
   handler: async (ctx, { templateId, fileLabel, storageId, fileName, fileType, kind }) => {
-    await requireRole(ctx, ["admin"]);
-    const template = await ctx.db.get(templateId);
-    if (!template) throw new Error("Report not found");
+    const profile = await requireRole(ctx, ["admin"]);
+    const template = await requireOrgTemplate(ctx, profile, templateId);
 
     const match = template.requiredFiles.find((f) => f.label === fileLabel);
     if (!match) throw new Error(`No required file named "${fileLabel}" on this report`);
@@ -172,9 +181,8 @@ export const setRequiredFileReference = mutation({
 export const removeRequiredFileReference = mutation({
   args: { templateId: v.id("reportTemplates"), fileLabel: v.string() },
   handler: async (ctx, { templateId, fileLabel }) => {
-    await requireRole(ctx, ["admin"]);
-    const template = await ctx.db.get(templateId);
-    if (!template) throw new Error("Report not found");
+    const profile = await requireRole(ctx, ["admin"]);
+    const template = await requireOrgTemplate(ctx, profile, templateId);
 
     const requiredFiles = template.requiredFiles.map((f) =>
       f.label === fileLabel ? { label: f.label, fileTypes: f.fileTypes, required: f.required } : f,
@@ -192,8 +200,8 @@ export const removeRequiredFileReference = mutation({
 export const listReferenceFiles = query({
   args: { templateId: v.id("reportTemplates") },
   handler: async (ctx, { templateId }) => {
-    await requireProfile(ctx);
-    const template = await ctx.db.get(templateId);
+    const profile = await requireProfile(ctx);
+    const template = await findOrgTemplate(ctx, profile, templateId);
     if (!template) return [];
 
     const results: { label: string; kind: "template" | "sample"; fileName: string; url: string }[] = [];
@@ -210,8 +218,8 @@ export const listReferenceFiles = query({
 export const getExtractedFields = query({
   args: { templateId: v.id("reportTemplates") },
   handler: async (ctx, { templateId }) => {
-    await requireProfile(ctx);
-    const template = await ctx.db.get(templateId);
+    const profile = await requireProfile(ctx);
+    const template = await findOrgTemplate(ctx, profile, templateId);
     if (!template) return [];
 
     const defaultFieldsMap: Record<string, Array<{ key: string; label: string }>> = {

@@ -1,11 +1,12 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { requireRole } from "./lib/roles";
+import { findOrgTemplate, requireOrgTemplate, requireRole } from "./lib/roles";
 
 export const listForTemplate = query({
   args: { templateId: v.id("reportTemplates") },
   handler: async (ctx, { templateId }) => {
-    await requireRole(ctx, ["admin", "manager"]);
+    const profile = await requireRole(ctx, ["admin", "manager"]);
+    if (!(await findOrgTemplate(ctx, profile, templateId))) return [];
     const assignments = await ctx.db
       .query("reportAssignments")
       .withIndex("by_templateId", (q) => q.eq("templateId", templateId))
@@ -22,7 +23,15 @@ export const listForTemplate = query({
 export const assign = mutation({
   args: { templateId: v.id("reportTemplates"), userId: v.id("users") },
   handler: async (ctx, { templateId, userId }) => {
-    await requireRole(ctx, ["admin"]);
+    const profile = await requireRole(ctx, ["admin"]);
+    await requireOrgTemplate(ctx, profile, templateId);
+    const member = await ctx.db
+      .query("profiles")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .filter((q) => q.eq(q.field("orgId"), profile.orgId))
+      .first();
+    if (!member) throw new Error("That user isn't a member of this organization");
+
     const existing = await ctx.db
       .query("reportAssignments")
       .withIndex("by_templateId", (q) => q.eq("templateId", templateId))
@@ -36,7 +45,11 @@ export const assign = mutation({
 export const unassign = mutation({
   args: { assignmentId: v.id("reportAssignments") },
   handler: async (ctx, { assignmentId }) => {
-    await requireRole(ctx, ["admin"]);
+    const profile = await requireRole(ctx, ["admin"]);
+    const assignment = await ctx.db.get(assignmentId);
+    if (!assignment || !(await findOrgTemplate(ctx, profile, assignment.templateId))) {
+      throw new Error("Assignment not found");
+    }
     await ctx.db.delete(assignmentId);
   },
 });

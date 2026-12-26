@@ -128,7 +128,7 @@ export const handleCallback = internalAction({
   }
 });
 
-export const uploadToDrive = action({
+export const uploadToDrive = internalAction({
   args: { fileId: v.id("_storage"), fileName: v.string(), orgId: v.id("organizations") },
   handler: async (ctx, args) => {
     // 1. Fetch integration config for this org

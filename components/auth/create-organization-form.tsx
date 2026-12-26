@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { toast } from "sonner";
+import { errorMessage } from "@/lib/error-message";
 import { Eye, EyeOff, Building2, UserPlus } from "lucide-react";
 
 export function CreateOrganizationForm() {
@@ -35,8 +36,8 @@ export function CreateOrganizationForm() {
         await createOrg({ name: orgName });
         toast.success(`Organization "${orgName}" created!`);
         router.push("/");
-      } catch (err: any) {
-        toast.error(`Failed to create organization: ${err?.message || err}`);
+      } catch (err) {
+        toast.error(`Failed to create organization: ${errorMessage(err)}`);
       } finally {
         setSubmitting(false);
       }
@@ -51,8 +52,8 @@ export function CreateOrganizationForm() {
         await joinOrg({ inviteCode });
         toast.success("Successfully joined organization!");
         router.push("/");
-      } catch (err: any) {
-        toast.error(`Failed to join organization: ${err?.message || err}`);
+      } catch (err) {
+        toast.error(`Failed to join organization: ${errorMessage(err)}`);
       } finally {
         setSubmitting(false);
       }
@@ -117,10 +118,9 @@ export function CreateOrganizationForm() {
     try {
       await signIn("password", formData);
       router.push("/");
-    } catch (err: any) {
+    } catch (err) {
       console.error("Auth Error:", err);
-      const errorMessage = err?.message || (typeof err === "string" ? err : "Unknown error");
-      toast.error(`Failed to create/join organization: ${errorMessage}`);
+      toast.error(`Failed to create organization: ${errorMessage(err)}`);
     } finally {
       setSubmitting(false);
     }
@@ -129,16 +129,16 @@ export function CreateOrganizationForm() {
   return (
     <Card className="w-full max-w-sm">
       <CardHeader>
-        <CardTitle>Create or Join Organization</CardTitle>
+        <CardTitle>Create an organization</CardTitle>
         <CardDescription>
-          Set up a new workspace or enter an invite code to join your team.
+          Set up a new workspace. You&apos;ll be its admin.
         </CardDescription>
       </CardHeader>
       <CardContent>
         <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="orgName">Organization Name or Invite Code</Label>
-            <Input id="orgName" name="orgName" required placeholder="Organization name or invite code" />
+            <Label htmlFor="orgName">Organization name</Label>
+            <Input id="orgName" name="orgName" required placeholder="e.g. Acme Corp" />
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="name">Your full name</Label>
@@ -171,7 +171,7 @@ export function CreateOrganizationForm() {
             </div>
           </div>
           <Button type="submit" disabled={submitting} className="mt-2">
-            {submitting ? "Processing…" : "Continue"}
+            {submitting ? "Creating…" : "Create organization"}
           </Button>
         </form>
       </CardContent>

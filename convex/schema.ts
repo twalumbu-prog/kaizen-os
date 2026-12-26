@@ -99,6 +99,8 @@ export default defineSchema({
     phoneVerificationTime: v.optional(v.float64()),
     isAnonymous: v.optional(v.boolean()),
     orgName: v.optional(v.string()),
+    /** Only held between sign-up and ensureProfile, which uses it and clears it. */
+    inviteCode: v.optional(v.string()),
     selectedOrgId: v.optional(v.id("organizations")),
   })
     .index("email", ["email"])
@@ -117,7 +119,9 @@ export default defineSchema({
 
   organizations: defineTable({
     name: v.string(),
-  }),
+    /** Secret that lets someone join. Admins only: see organizations.getInviteCode. */
+    inviteCode: v.optional(v.string()),
+  }).index("by_inviteCode", ["inviteCode"]),
 
   departments: defineTable({
     orgId: v.id("organizations"),

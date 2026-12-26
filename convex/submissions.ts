@@ -4,7 +4,7 @@ import { action, internalMutation, internalQuery, mutation, query } from "./_gen
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { CHECKLIST_STATUS, FILE_TYPE } from "./schema";
-import { requireProfile, requireRole } from "./lib/roles";
+import { findOrgTemplate, isAssignedTo, requireOrgTemplate, requireProfile, requireRole } from "./lib/roles";
 import { boundsForDueAt, currentPeriod, isExcludedDay, nextPeriod, periodContaining } from "./lib/periods";
 import type { PeriodBounds } from "./lib/periods";
 import { finalReportScore, submissionScore as computeSubmissionScore } from "./lib/scoring";
@@ -236,8 +236,7 @@ export const getOrCreateCurrentSubmission = mutation({
   args: { templateId: v.id("reportTemplates") },
   handler: async (ctx, { templateId }) => {
     const profile = await requireProfile(ctx);
-    const template = await ctx.db.get(templateId);
-    if (!template) throw new Error("Report template not found");
+    const template = await requireOrgTemplate(ctx, profile, templateId);
 
     const inserted = await backfillMissingPeriods(ctx, template, profile.userId);
     if (inserted) {
@@ -255,8 +254,7 @@ export const getOrCreateSubmissionForDueDate = mutation({
   args: { templateId: v.id("reportTemplates"), dueAt: v.number() },
   handler: async (ctx, { templateId, dueAt }) => {
     const profile = await requireProfile(ctx);
-    const template = await ctx.db.get(templateId);
-    if (!template) throw new Error("Report template not found");
+    const template = await requireOrgTemplate(ctx, profile, templateId);
 
     const inserted = await backfillMissingPeriods(ctx, template, profile.userId);
     if (inserted) {
@@ -304,31 +302,46 @@ export const backfillAllMissingSubmissions = internalMutation({
 });
 
 /**
- * An employee may act on a submission that isn't theirs when the report is
- * "shared" and they're one of the assignees — e.g. any of the people
- * responsible for filing NAPSA can submit the one receipt on the team's
- * behalf. Admins/managers are unrestricted, as before.
+ * Nobody may act on another organization's submission, whatever their role.
+ * Within the organization, admins/managers are unrestricted, and an employee
+ * may act on a submission that isn't theirs when the report is "shared" and
+ * they're one of the assignees — e.g. any of the people responsible for filing
+ * NAPSA can submit the one receipt on the team's behalf.
  */
 export async function assertCanActOnSubmission(
-  ctx: MutationCtx,
+  ctx: QueryCtx | MutationCtx,
   profile: Doc<"profiles">,
   submission: Doc<"submissions">,
   action: string,
 ): Promise<void> {
+  const template = await findOrgTemplate(ctx, profile, submission.templateId);
+  if (!template) throw new Error("Submission not found");
   if (profile.role !== "employee" || submission.userId === profile.userId) return;
-
-  const template = await ctx.db.get(submission.templateId);
-  if (template && isShared(template)) {
-    const assignment = await ctx.db
-      .query("reportAssignments")
-      .withIndex("by_templateId", (q) => q.eq("templateId", submission.templateId))
-      .filter((q) => q.eq(q.field("userId"), profile.userId))
-      .unique();
-    if (assignment) return;
-  }
+  if (isShared(template) && (await isAssignedTo(ctx, profile.userId, template._id))) return;
 
   throw new Error(`You can only ${action} your own reports`);
 }
+
+/**
+ * Lets an action check its caller before it does anything: actions can't read
+ * the database themselves. Returns the submission and its report.
+ */
+export const authorizeSubmission = internalQuery({
+  args: { submissionId: v.id("submissions"), action: v.string() },
+  handler: async (ctx, { submissionId, action }) => {
+    const profile = await requireProfile(ctx);
+    const submission = await ctx.db.get(submissionId);
+    if (!submission) throw new Error("Submission not found");
+    await assertCanActOnSubmission(ctx, profile, submission, action);
+    const template = await requireOrgTemplate(ctx, profile, submission.templateId);
+    return {
+      profile,
+      submission,
+      template,
+      isAssigned: await isAssignedTo(ctx, profile.userId, template._id),
+    };
+  },
+});
 
 /**
  * Marks one period of a report as skipped — there was nothing to file (no
@@ -348,16 +361,21 @@ export const skipPeriod = mutation({
   },
   handler: async (ctx, { templateId, dueAt, userId }) => {
     const profile = await requireProfile(ctx);
-    const template = await ctx.db.get(templateId);
-    if (!template) throw new Error("Report template not found");
-    const department = await ctx.db.get(template.departmentId);
-    if (!department || department.orgId !== profile.orgId) throw new Error("Report template not found");
+    const template = await requireOrgTemplate(ctx, profile, templateId);
     if (!template.allowSkip) throw new Error("This report cannot be skipped");
 
     const bounds = boundsForDueAt(template, dueAt);
     const owner = userId ?? profile.userId;
     if (owner !== profile.userId && profile.role === "employee") {
       throw new Error("You can only skip your own reports");
+    }
+    if (owner !== profile.userId) {
+      const member = await ctx.db
+        .query("profiles")
+        .withIndex("by_userId", (q) => q.eq("userId", owner))
+        .filter((q) => q.eq(q.field("orgId"), profile.orgId))
+        .first();
+      if (!member) throw new Error("That user isn't a member of this organization");
     }
 
     const byPeriod = ctx.db
@@ -384,12 +402,9 @@ export const skipPeriod = mutation({
       });
     } else {
       if (isShared(template) && profile.role === "employee") {
-        const assignment = await ctx.db
-          .query("reportAssignments")
-          .withIndex("by_templateId", (q) => q.eq("templateId", templateId))
-          .filter((q) => q.eq(q.field("userId"), profile.userId))
-          .unique();
-        if (!assignment) throw new Error("You can only skip your own reports");
+        if (!(await isAssignedTo(ctx, profile.userId, templateId))) {
+          throw new Error("You can only skip your own reports");
+        }
       }
       submissionId = await ctx.db.insert("submissions", {
         templateId,
@@ -738,6 +753,7 @@ export const saveExtractedFileData = internalMutation({
 export const revalidateSubmission = action({
   args: { submissionId: v.id("submissions") },
   handler: async (ctx, { submissionId }) => {
+    await ctx.runQuery(internal.submissions.authorizeSubmission, { submissionId, action: "check" });
     await ctx.runAction(internal.validationRunner.runValidation, { submissionId });
     return true;
   },
@@ -750,11 +766,8 @@ export const getSubmission = query({
     const submission = await ctx.db.get(submissionId);
     if (!submission) return null;
     
-    const template = await ctx.db.get(submission.templateId);
-    if (template) {
-      const dept = await ctx.db.get(template.departmentId);
-      if (!dept || dept.orgId !== profile.orgId) throw new Error("Unauthorized");
-    }
+    const template = await findOrgTemplate(ctx, profile, submission.templateId);
+    if (!template) throw new Error("Unauthorized");
 
     const [employee, files, validationResult] = await Promise.all([
       ctx.db.get(submission.userId),
@@ -811,8 +824,9 @@ export const reassignSubmission = mutation({
     const newProfile = await ctx.db
       .query("profiles")
       .withIndex("by_userId", (q) => q.eq("userId", newUserId))
+      .filter((q) => q.eq(q.field("orgId"), profile.orgId))
       .first();
-    if (!newProfile || newProfile.orgId !== profile.orgId) {
+    if (!newProfile) {
       throw new Error("That user isn't a member of this organization");
     }
 
@@ -839,11 +853,7 @@ export const listSubmissionsForTemplate = query({
   args: { templateId: v.id("reportTemplates") },
   handler: async (ctx, { templateId }) => {
     const profile = await requireProfile(ctx);
-    const template = await ctx.db.get(templateId);
-    if (template) {
-      const dept = await ctx.db.get(template.departmentId);
-      if (!dept || dept.orgId !== profile.orgId) throw new Error("Unauthorized");
-    }
+    if (!(await findOrgTemplate(ctx, profile, templateId))) throw new Error("Unauthorized");
     
     const submissions = await ctx.db
       .query("submissions")

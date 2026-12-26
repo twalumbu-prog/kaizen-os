@@ -1,4 +1,4 @@
-import { action, internalAction, internalMutation, internalQuery, query } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import type { ActionCtx } from "./_generated/server";
 import { extractDataWithAi } from "./lib/aiExtract";
 
@@ -23,12 +23,7 @@ import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 
-export const ping = query({
-  args: {},
-  handler: async () => "pong",
-});
-
-export const countSubmissions = action({
+export const countSubmissions = internalAction({
   args: {},
   handler: async (ctx: ActionCtx): Promise<string> => {
     const ids = (await ctx.runQuery(internal.revalidateAll.getAllSubmissionIds, {})) as Id<"submissions">[];
@@ -36,7 +31,7 @@ export const countSubmissions = action({
   },
 });
 
-export const revalidateOne = action({
+export const revalidateOne = internalAction({
   args: { submissionId: v.id("submissions") },
   handler: async (ctx: ActionCtx, { submissionId }): Promise<string> => {
     try {
@@ -193,7 +188,7 @@ export const fixSharedTemplatesAndDups = internalMutation({
   },
 });
 
-export const revalidateAllSubmissions = action({
+export const revalidateAllSubmissions = internalAction({
   args: {},
   handler: async (ctx: ActionCtx): Promise<string> => {
     const cleanupRes = await ctx.runMutation(internal.revalidateAll.fixSharedTemplatesAndDups, {});
@@ -218,7 +213,7 @@ export const revalidateAllSubmissions = action({
  *  This avoids the 10-minute action timeout when there are many submissions.
  *  npx convex run revalidateAll:scheduleRevalidateAll --prod
  */
-export const scheduleRevalidateAll = action({
+export const scheduleRevalidateAll = internalAction({
   args: {},
   handler: async (ctx: ActionCtx): Promise<string> => {
     const ids = (await ctx.runQuery(internal.revalidateAll.getAllSubmissionIds, {})) as Id<"submissions">[];
@@ -289,7 +284,7 @@ export const diagTemplateOutcome = internalQuery({
 });
 
 /** npx convex run revalidateAll:scheduleRevalidateByTemplate '{"nameContains":"Canteen Inventory"}' --prod */
-export const scheduleRevalidateByTemplate = action({
+export const scheduleRevalidateByTemplate = internalAction({
   args: { nameContains: v.string() },
   handler: async (ctx: ActionCtx, { nameContains }): Promise<string> => {
     const { templates, ids } = (await ctx.runQuery(internal.revalidateAll.getSubmissionIdsByTemplateName, {

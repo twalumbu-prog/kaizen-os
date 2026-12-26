@@ -39,6 +39,8 @@ type MfConfig = {
 async function getMfConfig(ctx: ActionCtx): Promise<MfConfig> {
   const profile = await ctx.runQuery(api.profiles.getMe, {});
   if (!profile) throw new Error("Not authenticated");
+  // Student names, balances and payments: not for every employee.
+  if (profile.role === "employee") throw new Error("Only managers and admins can view Master Fees data");
 
   const integration = await ctx.runQuery(internal.integrations.getInternalIntegration, {
     orgId: profile.orgId,

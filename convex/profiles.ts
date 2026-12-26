@@ -1,73 +1,54 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { ROLES } from "./schema";
-import { requireRole } from "./lib/roles";
-import type { Id } from "./_generated/dataModel";
+import { INVALID_INVITE_CODE, addToOrg, findOrgByInviteCode, newInviteCode } from "./lib/inviteCodes";
+import { requireOrgDepartment, requireRole } from "./lib/roles";
 
-// Called from convex/auth.ts right after a user is created or signs in.
+/**
+ * Called from convex/auth.ts right after a user is created. Throwing here
+ * undoes the sign-up, so a wrong invite code never leaves an account behind.
+ */
 export const ensureProfile = internalMutation({
-  args: { userId: v.id("users"), name: v.string(), orgName: v.optional(v.string()) },
-  handler: async (ctx, { userId, name, orgName }) => {
+  args: {
+    userId: v.id("users"),
+    name: v.string(),
+    /** Join this existing organization. */
+    inviteCode: v.optional(v.string()),
+    /** Create a new organization with this name. */
+    orgName: v.optional(v.string()),
+  },
+  handler: async (ctx, { userId, name, inviteCode, orgName }) => {
     const user = await ctx.db.get(userId);
     if (!user) return;
+    if (user.inviteCode !== undefined) await ctx.db.patch(userId, { inviteCode: undefined });
 
-    const userProfiles = await ctx.db
+    if (inviteCode?.trim()) {
+      const org = await findOrgByInviteCode(ctx, inviteCode);
+      if (!org) throw new ConvexError(INVALID_INVITE_CODE);
+      await addToOrg(ctx, { userId, orgId: org._id, name });
+      return;
+    }
+
+    const newOrgName = orgName?.trim();
+    if (newOrgName) {
+      // Sign-up pages loaded before inviteCode existed send the code as orgName.
+      const invitedTo = await findOrgByInviteCode(ctx, newOrgName);
+      const orgId =
+        invitedTo?._id ??
+        (await ctx.db.insert("organizations", { name: newOrgName, inviteCode: newInviteCode() }));
+      await addToOrg(ctx, { userId, orgId, name });
+      return;
+    }
+
+    const existing = await ctx.db
       .query("profiles")
       .withIndex("by_userId", (q) => q.eq("userId", userId))
-      .collect();
-
-    let orgId: Id<"organizations"> | undefined;
-
-    if (orgName && orgName.trim().length > 0) {
-      const trimmed = orgName.trim();
-      // 1. Try to see if orgName is a valid organization ID (acting as an invite code)
-      const existingOrg = await ctx.db.normalizeId("organizations", trimmed);
-      if (existingOrg) {
-        const org = await ctx.db.get(existingOrg);
-        if (org) {
-          orgId = org._id;
-        }
-      }
-
-      // 2. Try to see if orgName matches an existing organization by exact name
-      if (!orgId) {
-        const orgByName = await ctx.db
-          .query("organizations")
-          .filter((q) => q.eq(q.field("name"), trimmed))
-          .first();
-        if (orgByName) {
-          orgId = orgByName._id;
-        }
-      }
-
-      // 3. If not found by ID or name, create a new organization
-      if (!orgId) {
-        orgId = await ctx.db.insert("organizations", { name: trimmed });
-      }
-    } else if (userProfiles.length === 0) {
-      // Fallback: only assign to first org or create a default one if user has NO profiles at all
-      const anyOrg = await ctx.db.query("organizations").first();
-      orgId = anyOrg ? anyOrg._id : await ctx.db.insert("organizations", { name: "Default Organization" });
+      .first();
+    if (!existing) {
+      throw new ConvexError("Enter an invite code, or a name for a new organization.");
     }
-
-    if (orgId) {
-      const existingInOrg = userProfiles.find((p) => p.orgId === orgId);
-      if (!existingInOrg) {
-        const firstInOrg = await ctx.db
-          .query("profiles")
-          .withIndex("by_orgId", (q) => q.eq("orgId", orgId))
-          .first();
-        const role = firstInOrg === null ? "admin" : "employee";
-
-        await ctx.db.insert("profiles", { userId, role, name, orgId });
-      }
-
-      // Always switch active org to the target org when joining/creating an org
-      await ctx.db.patch(userId, { selectedOrgId: orgId });
-    } else if (!user.selectedOrgId && userProfiles.length > 0) {
-      await ctx.db.patch(userId, { selectedOrgId: userProfiles[0].orgId });
-    }
+    if (!user.selectedOrgId) await ctx.db.patch(userId, { selectedOrgId: existing.orgId });
   },
 });
 
@@ -123,7 +104,10 @@ export const setRoleAndDepartment = mutation({
     departmentId: v.optional(v.id("departments")),
   },
   handler: async (ctx, { profileId, role, departmentId }) => {
-    await requireRole(ctx, ["admin"]);
+    const admin = await requireRole(ctx, ["admin"]);
+    const member = await ctx.db.get(profileId);
+    if (!member || member.orgId !== admin.orgId) throw new Error("Team member not found");
+    if (departmentId) await requireOrgDepartment(ctx, admin, departmentId);
     await ctx.db.patch(profileId, { role, departmentId });
   },
 });
